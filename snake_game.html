@@ -1,0 +1,358 @@
+<!DOCTYPE html>
+<html lang="ku">
+
+<head>
+    <meta charset="UTF-8">
+    <title>Snake Game - Pro Version</title>
+    <style>
+        body {
+            background: #121212;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+            margin: 0;
+            color: white;
+            flex-direction: row;
+            font-family: 'Segoe UI', sans-serif;
+            gap: 20px;
+        }
+        
+        #leaderboard {
+            background: rgba(0, 0, 0, 0.85);
+            padding: 20px;
+            border-radius: 15px;
+            border: 2px solid #f1c40f;
+            min-width: 220px;
+            box-shadow: 0 0 20px rgba(241, 196, 15, 0.2);
+        }
+        
+        h2 {
+            color: #f1c40f;
+            text-align: center;
+            margin-top: 0;
+            font-size: 18px;
+            text-transform: uppercase;
+        }
+        
+        .player-row {
+            display: flex;
+            justify-content: space-between;
+            padding: 10px 0;
+            border-bottom: 1px solid #333;
+        }
+        
+        .top1 {
+            color: #f1c40f;
+            font-weight: bold;
+            font-size: 20px;
+            text-shadow: 0 0 10px #f1c40f;
+        }
+        
+        #game-section {
+            position: relative;
+            text-align: center;
+        }
+        
+        canvas {
+            background: #000;
+            border: 5px solid #ff4757;
+            border-radius: 10px;
+            box-shadow: 0 0 30px rgba(0, 0, 0, 0.5);
+        }
+        
+        .stats {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 10px;
+            font-size: 20px;
+            font-weight: bold;
+        }
+        
+        #startBtn {
+            position: absolute;
+            top: 55%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            padding: 15px 40px;
+            background: #2ecc71;
+            color: white;
+            border: none;
+            cursor: pointer;
+            border-radius: 50px;
+            font-weight: bold;
+            font-size: 22px;
+            z-index: 100;
+        }
+        
+        .shield-status {
+            color: #00d2ff;
+            font-size: 14px;
+            margin-top: 5px;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="leaderboard">
+        <h2>🏆 ڕێزبەندییا TOP 5</h2>
+        <div id="player-list"></div>
+    </div>
+
+    <div id="game-section">
+        <div class="stats">
+            <span style="color: #2ecc71;">خال: <span id="sc">0</span></span>
+            <span style="color: #3498db;">ئاست: <span id="lvl">1</span></span>
+        </div>
+        <canvas id="gc" width="400" height="400"></canvas>
+        <div id="shield-txt" class="shield-status"></div>
+        <button id="startBtn">دەست پێ بکە</button>
+    </div>
+
+    <script>
+        var canvas = document.getElementById('gc');
+        var ctx = canvas.getContext('2d');
+        var btn = document.getElementById('startBtn');
+        var scVal = document.getElementById('sc');
+        var lvlVal = document.getElementById('lvl');
+
+        var grid = 16,
+            count = 0,
+            score = 0,
+            running = false,
+            level = 1,
+            speedLimit = 8;
+        var snake = {
+            x: 160,
+            y: 160,
+            dx: grid,
+            dy: 0,
+            cells: [],
+            maxCells: 4
+        };
+        var apple = {
+            x: 320,
+            y: 320
+        };
+
+        // --- Power-ups Setup ---
+        var goldApple = {
+            x: -100,
+            y: -100,
+            active: false,
+            timer: Date.now() + 10000
+        };
+        var shield = {
+            x: -100,
+            y: -100,
+            active: false,
+            timer: Date.now() + 20000
+        };
+        var hasShield = false;
+
+        function updateLeaderboard() {
+            let players = JSON.parse(localStorage.getItem('topPlayers')) || [];
+            players.sort((a, b) => b.score - a.score);
+            let listHTML = "";
+            players.slice(0, 5).forEach((p, i) => {
+                listHTML += `<div class="player-row ${i===0?'top1':''}">
+                    <span>${i+1}. ${p.name}</span>
+                    <span>${p.score}</span>
+                </div>`;
+            });
+            document.getElementById('player-list').innerHTML = listHTML;
+        }
+        updateLeaderboard();
+
+        function spawnPowerUps() {
+            let now = Date.now();
+            if (!goldApple.active && now > goldApple.timer) {
+                goldApple.x = Math.floor(Math.random() * 24) * grid;
+                goldApple.y = Math.floor(Math.random() * 24) * grid;
+                goldApple.active = true;
+                setTimeout(() => {
+                    goldApple.active = false;
+                    goldApple.timer = Date.now() + 15000;
+                }, 5000);
+            }
+            if (!shield.active && now > shield.timer && !hasShield) {
+                shield.x = Math.floor(Math.random() * 24) * grid;
+                shield.y = Math.floor(Math.random() * 24) * grid;
+                shield.active = true;
+                setTimeout(() => {
+                    shield.active = false;
+                    shield.timer = Date.now() + 25000;
+                }, 7000);
+            }
+        }
+
+        function loop() {
+            if (!running) return;
+            requestAnimationFrame(loop);
+            if (++count < speedLimit) return;
+            count = 0;
+            ctx.clearRect(0, 0, canvas.width, canvas.height);
+            spawnPowerUps();
+
+            snake.x += snake.dx;
+            snake.y += snake.dy;
+
+            // --- مرنا ئێكسەر ل سەر دیواران ---
+            if (snake.x < 0 || snake.x >= canvas.width || snake.y < 0 || snake.y >= canvas.height) {
+                if (hasShield) {
+                    hasShield = false;
+                    document.getElementById('shield-txt').innerHTML = "";
+                    snake.x = 160;
+                    snake.y = 160; // تلپۆرت بۆ نیڤەکێ
+                } else {
+                    reset();
+                    return;
+                }
+            }
+
+            snake.cells.unshift({
+                x: snake.x,
+                y: snake.y
+            });
+            if (snake.cells.length > snake.maxCells) snake.cells.pop();
+
+            // کێشانا سێڤا سۆر
+            ctx.fillStyle = '#ff4757';
+            ctx.beginPath();
+            ctx.arc(apple.x + 8, apple.y + 8, 7, 0, Math.PI * 2);
+            ctx.fill();
+
+            // کێشانا سێڤا زێڕین
+            if (goldApple.active) {
+                ctx.fillStyle = "gold";
+                ctx.shadowBlur = 15;
+                ctx.shadowColor = "gold";
+                ctx.beginPath();
+                ctx.arc(goldApple.x + 8, goldApple.y + 8, 8, 0, Math.PI * 2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            // کێشانا پاراستنێ
+            if (shield.active) {
+                ctx.fillStyle = "#00d2ff";
+                ctx.beginPath();
+                ctx.arc(shield.x + 8, shield.y + 8, 8, 0, Math.PI * 2);
+                ctx.fill();
+            }
+
+            // کێشانا ماری
+            ctx.fillStyle = hasShield ? "white" : "#3498db";
+            snake.cells.forEach(function(cell, index) {
+                ctx.fillRect(cell.x, cell.y, grid - 1, grid - 1);
+
+                // خوارنا سێڤا سۆر
+                if (cell.x === apple.x && cell.y === apple.y) {
+                    snake.maxCells++;
+                    score++;
+                    scVal.innerHTML = score;
+                    if (score % 10 === 0) {
+                        level++;
+                        lvlVal.innerHTML = level;
+                        if (speedLimit > 2) speedLimit--;
+                    }
+                    apple.x = Math.floor(Math.random() * 24) * grid;
+                    apple.y = Math.floor(Math.random() * 24) * grid;
+                }
+                // خوارنا سێڤا زێڕین
+                if (goldApple.active && cell.x === goldApple.x && cell.y === goldApple.y) {
+                    score += 5;
+                    scVal.innerHTML = score;
+                    goldApple.active = false;
+                    goldApple.timer = Date.now() + 15000;
+                }
+                // خوارنا پاراستنێ
+                if (shield.active && cell.x === shield.x && cell.y === shield.y) {
+                    hasShield = true;
+                    shield.active = false;
+                    document.getElementById('shield-txt').innerHTML = "🛡️ پاراستن کارا بوو!";
+                    shield.timer = Date.now() + 25000;
+                }
+                // مرنا ماری ل خۆ
+                for (var i = index + 1; i < snake.cells.length; i++) {
+                    if (cell.x === snake.cells[i].x && cell.y === snake.cells[i].y) {
+                        if (hasShield) {
+                            hasShield = false;
+                            document.getElementById('shield-txt').innerHTML = "";
+                        } else {
+                            reset();
+                        }
+                    }
+                }
+            });
+        }
+
+        function reset() {
+            running = false;
+            let playerName = prompt("یاری ب دوماهیک هات! خالێن تە: " + score + "\nناڤێ خۆ بنڤێسە بۆ TOP 5:");
+            if (playerName) {
+                let players = JSON.parse(localStorage.getItem('topPlayers')) || [];
+                players.push({
+                    name: playerName,
+                    score: score
+                });
+                localStorage.setItem('topPlayers', JSON.stringify(players));
+                updateLeaderboard();
+            }
+            snake = {
+                x: 160,
+                y: 160,
+                dx: grid,
+                dy: 0,
+                cells: [],
+                maxCells: 4
+            };
+            score = 0;
+            level = 1;
+            speedLimit = 8;
+            hasShield = false;
+            scVal.innerHTML = 0;
+            lvlVal.innerHTML = 1;
+            document.getElementById('shield-txt').innerHTML = "";
+            btn.style.display = 'block';
+        }
+
+        btn.onclick = function() {
+            running = true;
+            btn.style.display = 'none';
+            loop();
+        };
+        document.addEventListener('keydown', function(e) {
+            if (e.keyCode === 37 && snake.dx === 0) {
+                snake.dx = -grid;
+                snake.dy = 0;
+            } else if (e.keyCode === 38 && snake.dy === 0) {
+                snake.dy = -grid;
+                snake.dx = 0;
+            } else if (e.keyCode === 39 && snake.dx === 0) {
+                snake.dx = grid;
+                snake.dy = 0;
+            } else if (e.keyCode === 40 && snake.dy === 0) {
+                snake.dy = grid;
+                snake.dx = 0;
+            }
+        });
+    </script>
+    <div class="footer-links" style="position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); display: flex; gap: 20px; background: rgba(255, 255, 255, 0.1); padding: 12px 25px; border-radius: 50px; backdrop-filter: blur(10px); border: 1px solid rgba(255, 255, 255, 0.2); box-shadow: 0 5px 15px rgba(0,0,0,0.3); z-index: 9999;">
+
+        <span style="color: white; opacity: 0.7; font-family: sans-serif; font-size: 14px; align-self: center;">Created by:</span>
+
+        <a href="https://snapchat.com/t/Tsd3b85w" target="_blank" style="color: #fffc00; text-decoration: none; font-weight: bold; font-family: sans-serif; display: flex; align-items: center; gap: 8px; font-size: 15px; transition: 0.3s;" onmouseover="this.style.transform='scale(1.1)'"
+            onmouseout="this.style.transform='scale(1)'">
+            <span>👻</span> Snapchat
+        </a>
+
+        <a href="https://www.tiktok.com/@m4t0o_x1" target="_blank" style="color: #ff0050; text-decoration: none; font-weight: bold; font-family: sans-serif; display: flex; align-items: center; gap: 8px; font-size: 15px; transition: 0.3s;" onmouseover="this.style.transform='scale(1.1)'"
+            onmouseout="this.style.transform='scale(1)'">
+            <span>🎵</span> TikTok
+        </a>
+    </div>
+</body>
+
+</html>
